@@ -1,0 +1,48 @@
+name: Deploy public catalogue
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: public-pages
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Verify public destination and artifact file list
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$GITHUB_REPOSITORY" = "Jim-Deane-Personal/experiment-register-site"
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq '.private')" = "false"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq '(.public == true) and (.build_type == "workflow")')" = "true"
+          python - <<'PY'
+          import pathlib, subprocess
+          expected = {"index.html", ".nojekyll", ".github/workflows/pages.yml"}
+          actual = set(subprocess.check_output(["git", "ls-files"], text=True).splitlines())
+          assert actual == expected, "Unexpected files in public deployment repository"
+          for name in expected:
+              assert pathlib.Path(name).is_file() and not pathlib.Path(name).is_symlink()
+          PY
+      - uses: actions/configure-pages@v5
+      - name: Stage only public static files
+        run: |
+          mkdir _site
+          cp index.html .nojekyll _site/
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+      - name: Deploy public website
+        id: deploy
+        uses: actions/deploy-pages@v4
